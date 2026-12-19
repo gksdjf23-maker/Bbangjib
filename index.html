@@ -336,6 +336,8 @@ Error generating stack: `+n.message+`
 
 
 
+
+
 <!-- BBANGJIB_TUTORIAL_START -->
 <style>
   #bb-tut-fab {
@@ -363,6 +365,37 @@ Error generating stack: `+n.message+`
     box-shadow: 0 3px 10px rgba(92,58,33,0.18);
   }
   #bb-tut-fab:active { transform: scale(0.96); }
+  #bb-rank-del-wrap {
+    margin: 8px 0 10px;
+    padding: 10px 12px;
+    background: #FFF1EB;
+    border: 1.5px solid #E8A690;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: inherit;
+  }
+  #bb-rank-del-info {
+    font-size: 12px;
+    font-weight: 700;
+    color: #5C3A21;
+    line-height: 1.3;
+  }
+  #bb-rank-del-btn {
+    border: none;
+    border-radius: 10px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 800;
+    background: #E4572E;
+    color: #fff;
+    cursor: pointer;
+    white-space: nowrap;
+    font-family: inherit;
+  }
+  #bb-rank-del-btn:disabled { opacity: 0.6; }
 
   #bb-tut-backdrop {
     position: fixed;
@@ -734,11 +767,89 @@ Error generating stack: `+n.message+`
     }
   }
 
-  function boot() {
+  function ensureRankDeleteBtn() {
+    var activeTab = document.querySelector('[role="tab"][aria-selected="true"]');
+    var isRankTab = activeTab && (activeTab.textContent || "").indexOf("랭킹") !== -1;
+    var existing = document.getElementById("bb-rank-del-wrap");
+    if (!isRankTab) {
+      if (existing) existing.remove();
+      return;
+    }
+    var prof = getRankProfile();
+    if (!prof || !prof.id || !prof.name || prof.deleted) {
+      if (existing) existing.remove();
+      return;
+    }
+    // Check if React's own delete button is already visible
+    var btns = document.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      var bt = (btns[i].textContent || "").trim();
+      if (btns[i].id !== "bb-rank-del-btn" && (bt.indexOf("랭킹 삭제") !== -1 || bt === "삭제하기")) {
+        if (existing) existing.remove();
+        return;
+      }
+    }
+    if (existing) return;
+    var panel = document.querySelector('[role="tabpanel"]');
+    if (!panel) return;
+    var wrap = document.createElement("div");
+    wrap.id = "bb-rank-del-wrap";
+    wrap.innerHTML =
+      '<div id="bb-rank-del-info">내 닉네임: <b>' + String(prof.name).replace(/</g, "&lt;") + '</b></div>' +
+      '<button type="button" id="bb-rank-del-btn">🗑️ 내 랭킹 삭제</button>';
+    panel.insertBefore(wrap, panel.firstChild);
+    var delBtn = document.getElementById("bb-rank-del-btn");
+    delBtn.addEventListener("click", function() {
+      var cur = getRankProfile();
+      if (!cur || !cur.id) return;
+      if (!window.confirm("'" + cur.name + "' 랭킹 기록을 서버에서 삭제할까요?")) return;
+      delBtn.disabled = true;
+      delBtn.textContent = "삭제 중…";
+      fetch("https://auhxatqnzigbhlaraerm.supabase.co/rest/v1/bbangjib_ranking?on_conflict=id", {
+        method: "POST",
+        headers: {
+          "apikey": "sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr",
+          "Authorization": "Bearer sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr",
+          "Content-Type": "application/json",
+          "Prefer": "resolution=merge-duplicates,return=minimal"
+        },
+        body: JSON.stringify({
+          id: cur.id,
+          name: "__deleted_ranking__",
+          fame: 0,
+          day: 1,
+          shop: "__deleted_ranking__",
+          at: Date.now()
+        })
+      }).then(function() {
+        cur.deleted = true;
+        cur.name = "";
+        try { localStorage.setItem(RANK_KEY, JSON.stringify(cur)); } catch (e) {}
+        wrap.remove();
+        var allBtns = document.querySelectorAll("button");
+        for (var j = 0; j < allBtns.length; j++) {
+          if ((allBtns[j].textContent || "").indexOf("새로고침") !== -1) {
+            allBtns[j].click();
+            break;
+          }
+        }
+      }).catch(function() {
+        delBtn.disabled = false;
+        delBtn.textContent = "🗑️ 내 랭킹 삭제";
+      });
+    });
+  }
+
+  function onDomSync() {
     attachFabNextToBgm();
-    setInterval(attachFabNextToBgm, 500);
+    ensureRankDeleteBtn();
+  }
+
+  function boot() {
+    onDomSync();
+    setInterval(onDomSync, 500);
     try {
-      var obs = new MutationObserver(attachFabNextToBgm);
+      var obs = new MutationObserver(onDomSync);
       obs.observe(document.body, { childList: true, subtree: true });
     } catch (e) {}
 
