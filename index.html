@@ -340,6 +340,8 @@ Error generating stack: `+n.message+`
 
 
 
+
+
 <!-- BBANGJIB_TUTORIAL_START -->
 <style>
   #bb-tut-fab {
@@ -860,12 +862,17 @@ Error generating stack: `+n.message+`
       return;
     }
 
-    var panel = document.querySelector('[role="tabpanel"]');
+    var tablist = document.querySelector('[role="tablist"]');
+    var panel = tablist && (tablist.nextElementSibling || tablist.parentNode);
     if (!panel) return;
     if (!existing) {
       existing = document.createElement("div");
       existing.id = "bb-rank-del-wrap";
-      panel.insertBefore(existing, panel.firstChild);
+      if (tablist.nextElementSibling) {
+        tablist.parentNode.insertBefore(existing, tablist.nextElementSibling);
+      } else {
+        panel.insertBefore(existing, panel.firstChild);
+      }
     }
 
     var key = (hasLocal ? prof.name : "") + "|" + sameIpRows.length;
