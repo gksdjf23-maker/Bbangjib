@@ -328,6 +328,8 @@ Error generating stack: `+n.message+`
 
 
 
+
+
 <!-- BBANGJIB_TUTORIAL_START -->
 <style>
   #bb-tut-fab {
@@ -345,6 +347,7 @@ Error generating stack: `+n.message+`
     gap: 3px;
     white-space: nowrap;
     vertical-align: middle;
+    margin-right: 4px;
   }
   #bb-tut-fab.bb-fallback {
     position: fixed;
@@ -699,8 +702,8 @@ Error generating stack: `+n.message+`
     var top = document.querySelector('button[aria-label="배경음악 켜기"], button[aria-label="배경음악 끄기"]');
     if (!top || !top.parentNode) return;
     fab.classList.remove("bb-fallback");
-    if (fab.parentNode !== top.parentNode || top.nextSibling !== fab) {
-      top.parentNode.insertBefore(fab, top.nextSibling);
+    if (fab.parentNode !== top.parentNode || top.previousSibling !== fab) {
+      top.parentNode.insertBefore(fab, top);
     }
   }
 
