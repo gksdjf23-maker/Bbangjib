@@ -338,6 +338,8 @@ Error generating stack: `+n.message+`
 
 
 
+
+
 <!-- BBANGJIB_TUTORIAL_START -->
 <style>
   #bb-tut-fab {
@@ -585,6 +587,67 @@ Error generating stack: `+n.message+`
   var currentHighlighted = null;
   var stepIdx = 0;
 
+  var SUPA_URL = "https://auhxatqnzigbhlaraerm.supabase.co/rest/v1/bbangjib_ranking";
+  var SUPA_KEY = "sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr";
+  var myPublicIp = "";
+  try {
+    fetch("https://api.ipify.org?format=json")
+      .then(function(r) { return r.json(); })
+      .then(function(d) { if (d && d.ip) myPublicIp = String(d.ip); })
+      .catch(function() {});
+  } catch (e) {}
+
+  function supaHeaders(prefer) {
+    var h = {
+      "apikey": SUPA_KEY,
+      "Authorization": "Bearer " + SUPA_KEY,
+      "Content-Type": "application/json"
+    };
+    if (prefer) h["Prefer"] = prefer;
+    return h;
+  }
+
+  function supaUpsertRow(row) {
+    var withIp = Object.assign({}, row);
+    if (myPublicIp) withIp.ip = myPublicIp;
+    return fetch(SUPA_URL + "?on_conflict=id", {
+      method: "POST",
+      headers: supaHeaders("resolution=merge-duplicates,return=minimal"),
+      body: JSON.stringify(withIp)
+    }).then(function(res) {
+      if (!res.ok && withIp.ip) {
+        return fetch(SUPA_URL + "?on_conflict=id", {
+          method: "POST",
+          headers: supaHeaders("resolution=merge-duplicates,return=minimal"),
+          body: JSON.stringify(row)
+        });
+      }
+      return res;
+    });
+  }
+
+  // Intercept React's ranking POST so it also attaches public IP when available
+  try {
+    var origFetch = window.fetch;
+    window.fetch = function(input, init) {
+      var url = typeof input === "string" ? input : (input && input.url) || "";
+      if (myPublicIp && url.indexOf("bbangjib_ranking") !== -1 && init && String(init.method || "GET").toUpperCase() === "POST" && typeof init.body === "string") {
+        try {
+          var parsed = JSON.parse(init.body);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && !parsed.ip && parsed.name !== "__deleted_ranking__") {
+            parsed.ip = myPublicIp;
+            var nextInit = Object.assign({}, init, { body: JSON.stringify(parsed) });
+            return origFetch.call(this, input, nextInit).then(function(r) {
+              if (!r.ok) return origFetch.call(window, input, init);
+              return r;
+            });
+          }
+        } catch (e) {}
+      }
+      return origFetch.apply(this, arguments);
+    };
+  } catch (e) {}
+
   function getRankProfile() {
     try {
       var raw = localStorage.getItem(RANK_KEY);
@@ -613,22 +676,13 @@ Error generating stack: `+n.message+`
 
     // Auto-register to Supabase ranking immediately
     try {
-      fetch("https://auhxatqnzigbhlaraerm.supabase.co/rest/v1/bbangjib_ranking?on_conflict=id", {
-        method: "POST",
-        headers: {
-          "apikey": "sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr",
-          "Authorization": "Bearer sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr",
-          "Content-Type": "application/json",
-          "Prefer": "resolution=merge-duplicates,return=minimal"
-        },
-        body: JSON.stringify({
-          id: next.id,
-          name: next.name,
-          fame: next.bestFame,
-          day: next.bestDay,
-          shop: next.bestShop,
-          at: Date.now()
-        })
+      supaUpsertRow({
+        id: next.id,
+        name: next.name,
+        fame: next.bestFame,
+        day: next.bestDay,
+        shop: next.bestShop,
+        at: Date.now()
       }).catch(function() {});
     } catch (e) {}
 
@@ -767,6 +821,28 @@ Error generating stack: `+n.message+`
     }
   }
 
+  var sameIpChecking = false;
+  var sameIpRows = [];
+  var lastSameIpFetchAt = 0;
+
+  function fetchSameIpRows(force) {
+    if (!myPublicIp || sameIpChecking) return;
+    var now = Date.now();
+    if (!force && now - lastSameIpFetchAt < 5000) return;
+    sameIpChecking = true;
+    lastSameIpFetchAt = now;
+    fetch(SUPA_URL + "?select=id,name&name=neq.__deleted_ranking__&ip=eq." + encodeURIComponent(myPublicIp), {
+      headers: supaHeaders()
+    })
+      .then(function(r) { return r.ok ? r.json() : []; })
+      .then(function(rows) {
+        sameIpRows = Array.isArray(rows) ? rows : [];
+        ensureRankDeleteBtn();
+      })
+      .catch(function() {})
+      .finally(function() { sameIpChecking = false; });
+  }
+
   function ensureRankDeleteBtn() {
     var activeTab = document.querySelector('[role="tab"][aria-selected="true"]');
     var isRankTab = activeTab && (activeTab.textContent || "").indexOf("랭킹") !== -1;
@@ -775,69 +851,115 @@ Error generating stack: `+n.message+`
       if (existing) existing.remove();
       return;
     }
+    fetchSameIpRows(false);
     var prof = getRankProfile();
-    if (!prof || !prof.id || !prof.name || prof.deleted) {
+    var hasLocal = !!(prof && prof.id && prof.name && !prof.deleted);
+    var hasSameIp = sameIpRows.length > 0;
+    if (!hasLocal && !hasSameIp) {
       if (existing) existing.remove();
       return;
     }
-    // Check if React's own delete button is already visible
-    var btns = document.querySelectorAll("button");
-    for (var i = 0; i < btns.length; i++) {
-      var bt = (btns[i].textContent || "").trim();
-      if (btns[i].id !== "bb-rank-del-btn" && (bt.indexOf("랭킹 삭제") !== -1 || bt === "삭제하기")) {
-        if (existing) existing.remove();
-        return;
-      }
-    }
-    if (existing) return;
+
     var panel = document.querySelector('[role="tabpanel"]');
     if (!panel) return;
-    var wrap = document.createElement("div");
-    wrap.id = "bb-rank-del-wrap";
-    wrap.innerHTML =
-      '<div id="bb-rank-del-info">내 닉네임: <b>' + String(prof.name).replace(/</g, "&lt;") + '</b></div>' +
-      '<button type="button" id="bb-rank-del-btn">🗑️ 내 랭킹 삭제</button>';
-    panel.insertBefore(wrap, panel.firstChild);
-    var delBtn = document.getElementById("bb-rank-del-btn");
-    delBtn.addEventListener("click", function() {
-      var cur = getRankProfile();
-      if (!cur || !cur.id) return;
-      if (!window.confirm("'" + cur.name + "' 랭킹 기록을 서버에서 삭제할까요?")) return;
-      delBtn.disabled = true;
-      delBtn.textContent = "삭제 중…";
-      fetch("https://auhxatqnzigbhlaraerm.supabase.co/rest/v1/bbangjib_ranking?on_conflict=id", {
-        method: "POST",
-        headers: {
-          "apikey": "sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr",
-          "Authorization": "Bearer sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr",
-          "Content-Type": "application/json",
-          "Prefer": "resolution=merge-duplicates,return=minimal"
-        },
-        body: JSON.stringify({
+    if (!existing) {
+      existing = document.createElement("div");
+      existing.id = "bb-rank-del-wrap";
+      panel.insertBefore(existing, panel.firstChild);
+    }
+
+    var key = (hasLocal ? prof.name : "") + "|" + sameIpRows.length;
+    if (existing.getAttribute("data-key") === key) return;
+    existing.setAttribute("data-key", key);
+    existing.innerHTML = "";
+
+    var info = document.createElement("div");
+    info.id = "bb-rank-del-info";
+    info.innerHTML = (hasLocal ? "내 닉네임: <b>" + String(prof.name).replace(/</g, "&lt;") + "</b>" : "내 IP 기록") +
+      (hasSameIp ? " · 같은 IP " + sameIpRows.length + "건" : "");
+    existing.appendChild(info);
+
+    var btnGroup = document.createElement("div");
+    btnGroup.style.display = "flex";
+    btnGroup.style.gap = "6px";
+
+    if (hasLocal) {
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.id = "bb-rank-del-btn";
+      delBtn.textContent = "🗑️ 내 랭킹 삭제";
+      delBtn.addEventListener("click", function() {
+        var cur = getRankProfile();
+        if (!cur || !cur.id) return;
+        if (!window.confirm("'" + cur.name + "' 랭킹 기록을 서버에서 삭제할까요?")) return;
+        delBtn.disabled = true;
+        delBtn.textContent = "삭제 중…";
+        supaUpsertRow({
           id: cur.id,
           name: "__deleted_ranking__",
           fame: 0,
           day: 1,
           shop: "__deleted_ranking__",
           at: Date.now()
-        })
-      }).then(function() {
-        cur.deleted = true;
-        cur.name = "";
-        try { localStorage.setItem(RANK_KEY, JSON.stringify(cur)); } catch (e) {}
-        wrap.remove();
-        var allBtns = document.querySelectorAll("button");
-        for (var j = 0; j < allBtns.length; j++) {
-          if ((allBtns[j].textContent || "").indexOf("새로고침") !== -1) {
-            allBtns[j].click();
-            break;
+        }).then(function() {
+          cur.deleted = true;
+          cur.name = "";
+          try { localStorage.setItem(RANK_KEY, JSON.stringify(cur)); } catch (e) {}
+          fetchSameIpRows(true);
+          var allBtns = document.querySelectorAll("button");
+          for (var j = 0; j < allBtns.length; j++) {
+            if ((allBtns[j].textContent || "").indexOf("새로고침") !== -1) { allBtns[j].click(); break; }
           }
-        }
-      }).catch(function() {
-        delBtn.disabled = false;
-        delBtn.textContent = "🗑️ 내 랭킹 삭제";
+        }).catch(function() {
+          delBtn.disabled = false;
+          delBtn.textContent = "🗑️ 내 랭킹 삭제";
+        });
       });
-    });
+      btnGroup.appendChild(delBtn);
+    }
+
+    if (hasSameIp) {
+      var ipBtn = document.createElement("button");
+      ipBtn.type = "button";
+      ipBtn.id = "bb-rank-del-btn";
+      ipBtn.style.background = "#8D5524";
+      ipBtn.textContent = "🌐 같은 IP 전체 삭제 (" + sameIpRows.length + ")";
+      ipBtn.addEventListener("click", function() {
+        var names = sameIpRows.map(function(r) { return r.name; }).join(", ");
+        if (!window.confirm("같은 IP로 등록된 " + sameIpRows.length + "건(" + names + ")을 모두 삭제할까요?")) return;
+        ipBtn.disabled = true;
+        ipBtn.textContent = "삭제 중…";
+        Promise.all(sameIpRows.map(function(r) {
+          return supaUpsertRow({
+            id: r.id,
+            name: "__deleted_ranking__",
+            fame: 0,
+            day: 1,
+            shop: "__deleted_ranking__",
+            at: Date.now()
+          });
+        })).then(function() {
+          var cur = getRankProfile();
+          if (cur && sameIpRows.some(function(r) { return r.id === cur.id; })) {
+            cur.deleted = true;
+            cur.name = "";
+            try { localStorage.setItem(RANK_KEY, JSON.stringify(cur)); } catch (e) {}
+          }
+          sameIpRows = [];
+          ensureRankDeleteBtn();
+          var allBtns = document.querySelectorAll("button");
+          for (var j = 0; j < allBtns.length; j++) {
+            if ((allBtns[j].textContent || "").indexOf("새로고침") !== -1) { allBtns[j].click(); break; }
+          }
+        }).catch(function() {
+          ipBtn.disabled = false;
+          ipBtn.textContent = "🌐 같은 IP 전체 삭제";
+        });
+      });
+      btnGroup.appendChild(ipBtn);
+    }
+
+    existing.appendChild(btnGroup);
   }
 
   function onDomSync() {
