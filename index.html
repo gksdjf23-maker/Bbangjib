@@ -332,6 +332,8 @@ Error generating stack: `+n.message+`
 
 
 
+
+
 <!-- BBANGJIB_TUTORIAL_START -->
 <style>
   #bb-tut-fab {
@@ -590,7 +592,7 @@ Error generating stack: `+n.message+`
           fame: next.bestFame,
           day: next.bestDay,
           shop: next.bestShop,
-          at: new Date().toISOString()
+          at: Date.now()
         })
       }).catch(function() {});
     } catch (e) {}
