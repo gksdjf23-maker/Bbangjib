@@ -330,6 +330,8 @@ Error generating stack: `+n.message+`
 
 
 
+
+
 <!-- BBANGJIB_TUTORIAL_START -->
 <style>
   #bb-tut-fab {
@@ -571,6 +573,27 @@ Error generating stack: `+n.message+`
       deleted: false
     };
     try { localStorage.setItem(RANK_KEY, JSON.stringify(next)); } catch (e) {}
+
+    // Auto-register to Supabase ranking immediately
+    try {
+      fetch("https://auhxatqnzigbhlaraerm.supabase.co/rest/v1/bbangjib_ranking?on_conflict=id", {
+        method: "POST",
+        headers: {
+          "apikey": "sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr",
+          "Authorization": "Bearer sb_publishable_UpcApmQbrKBLrk8mopP_9g_MjjxLcZr",
+          "Content-Type": "application/json",
+          "Prefer": "resolution=merge-duplicates,return=minimal"
+        },
+        body: JSON.stringify({
+          id: next.id,
+          name: next.name,
+          fame: next.bestFame,
+          day: next.bestDay,
+          shop: next.bestShop,
+          at: new Date().toISOString()
+        })
+      }).catch(function() {});
+    } catch (e) {}
 
     // Also sync React ranking input if already rendered
     setTimeout(function() {
